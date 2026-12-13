@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Miro Bridge, Mac side: web UI (127.0.0.1:8818) + auto-pull every 15 s into __OUT__.
+  Generated and installed by bin/deploy.sh.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.miro-bridge.watch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PROJECT__/.venv/bin/python</string>
+    <string>-u</string>
+    <string>__PROJECT__/mac/miro_bridge.py</string>
+    <string>--side</string><string>mac</string>
+    <string>serve</string>
+    <string>--out</string><string>__OUT__</string>
+    <string>--port</string><string>8818</string>
+    <string>--no-browser</string>
+    <string>--watch-interval</string><string>15</string>
+    <string>--keep</string>
+    <string>--log-file</string><string>__HOME__/Library/Logs/miro-bridge/watch.log</string>
+__EXTRA_ARGS__
+  </array>
+  <key>WorkingDirectory</key><string>__PROJECT__</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/miro-bridge/watch.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/miro-bridge/watch.log</string>
+</dict>
+</plist>

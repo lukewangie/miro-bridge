@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Miro Bridge — Offline Encrypted File Bridge</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --border: #334155;
+    --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+    --ok: #22c55e; --err: #ef4444; --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .key-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 20px; margin-bottom: 16px;
+  }
+  .key-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .key-row input[type="password"], .key-row input[type="text"] {
+    flex: 1; min-width: 260px; background: #0f172a; color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+  }
+  .badge { font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; background: #0f172a; }
+  .badge.ok { color: var(--ok); border: 1px solid rgba(34,197,94,0.4); }
+  .badge.err { color: var(--err); border: 1px solid rgba(239,68,68,0.4); }
+  .badge.warn { color: var(--warn); border: 1px solid rgba(245,158,11,0.4); }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    background: var(--card); color: var(--muted); border: 1px solid var(--border);
+    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600;
+  }
+  .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; display: none; }
+  .panel.active { display: block; }
+  .dropzone {
+    border: 2px dashed var(--border); border-radius: 10px; padding: 36px 20px;
+    text-align: center; cursor: pointer; transition: border-color .15s;
+  }
+  .dropzone.drag { border-color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; align-items: center; }
+  label { font-size: 13px; color: var(--muted); }
+  select, input[type="number"], textarea {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  }
+  textarea { width: 100%; min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button {
+    background: var(--accent); color: #0f172a; border: none; border-radius: 8px;
+    padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
+  }
+  button.sec { background: #334155; color: var(--text); }
+  .item {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  .status { margin-top: 12px; font-size: 13px; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Miro Bridge (MIRO-BRIDGE-V1 · Encrypted)</h1>
+  <div class="sub">100% offline single-file HTML tool (no API, no Python, no network). Encrypts with Fernet (AES-128-CBC + HMAC-SHA256) and verifies SHA-256.</div>
+
+  <div class="key-card">
+    <div class="key-row">
+      <label for="bridge-passphrase" style="font-weight:600;color:var(--text);">密码 (Password):</label>
+      <input id="bridge-passphrase" type="password" placeholder="输入与 Mac 端相同的密码（至少 4 位）" autocomplete="off" spellcheck="false">
+      <button id="toggle-pass" class="sec" type="button">Show</button>
+      <button id="clear-pass" class="sec" type="button">Clear</button>
+      <span id="pass-badge" class="badge err">未输入密码</span>
+    </div>
+    <div class="row" style="margin:10px 0 0;">
+      <label><input id="remember-pass" type="checkbox"> 记住密码（仅存本机浏览器 localStorage）</label>
+      <span class="mono">输入密码后右侧会显示 4 位校验码；只要与 Mac 端显示的 4 位校验码相同，就 100% 能解密。</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('encode')">Send → Miro (Encode)</button>
+    <button class="tab" onclick="switchTab('decode')">Receive ← Miro / .md (Decode)</button>
+  </div>
+
+  <div id="tab-encode" class="panel active">
+    <div id="drop-enc" class="dropzone">
+      <strong>Drop file(s) here</strong> or click to select<br>
+      <span class="mono">Single file (Encrypted Fernet+Gzip) or Multiple files (Encrypted Fernet+ZIP)</span>
+      <input id="file-enc" type="file" multiple style="display:none">
+    </div>
+    <div class="row">
+      <label>Mode:
+        <select id="enc-mode">
+          <option value="auto" selected>Auto (Encrypted: Fernet-Gzip / Fernet-Zip)</option>
+          <option value="fernet-gzip">Encrypted Single File (fernet-gzip)</option>
+          <option value="fernet-zip">Encrypted ZIP (fernet-zip)</option>
+        </select>
+      </label>
+      <label>Chunk size (chars):
+        <input id="enc-chunk" type="number" value="28000" min="500" max="28000" step="500">
+      </label>
+    </div>
+    <div id="enc-status" class="status"></div>
+    <div id="enc-results"></div>
+  </div>
+
+  <div id="tab-decode" class="panel">
+    <div id="drop-dec" class="dropzone" style="padding:20px;margin-bottom:12px;">
+      Drop <code>.md</code> chunk file(s) here, or paste Miro text below
+      <input id="file-dec" type="file" multiple style="display:none">
+    </div>
+    <textarea id="dec-input" placeholder="Paste one or more MIRO-BRIDGE-V1 blocks copied from Miro..."></textarea>
+    <div class="row">
+      <button onclick="decodeTextArea()">Decrypt, Verify SHA-256 &amp; Download</button>
+      <button class="sec" onclick="document.getElementById('dec-input').value=''; document.getElementById('dec-status').textContent='';">Clear</button>
+    </div>
+    <div id="dec-status" class="status"></div>
+  </div>
+</div>
+
+<script>
+const END_MARKER = "---END-MIRO-BRIDGE---";
+const HEADER_MARKER = "MIRO-BRIDGE-V1";
+const TEXT_EXTS = new Set([".sas",".sql",".csv",".json",".md",".txt",".py",".yml",".yaml",".tsv",".log"]);
+const MAX_OUTPUT_BYTES = 200 * 1024 * 1024;
+const LS_PASS_NAME = "miro_bridge_passphrase";
+
+function switchTab(name) {
+  document.querySelectorAll(".tab").forEach((t, i) => t.classList.toggle("active", (i === 0) === (name === "encode")));
+  document.getElementById("tab-encode").classList.toggle("active", name === "encode");
+  document.getElementById("tab-decode").classList.toggle("active", name === "decode");
+}
+
+// Pure-JS SHA-256 + HMAC-SHA256 (works under file:// where crypto.subtle may be blocked)
+const SHA256_K = new Uint32Array([
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+]);
+
+function sha256Bytes(bytes) {
+  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+  const l = bytes.length;
+  const total = ((l + 9 + 63) >> 6) << 6;
+  const padded = new Uint8Array(total);
+  padded.set(bytes);
+  padded[l] = 0x80;
+  const bitLenHi = Math.floor((l * 8) / 0x100000000);
+  const bitLenLo = (l * 8) >>> 0;
+  const dv = new DataView(padded.buffer);
+  dv.setUint32(total - 8, bitLenHi, false);
+  dv.setUint32(total - 4, bitLenLo, false);
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let i = 0; i < total; i += 64) {
+    for (let t = 0; t < 16; t++) w[t] = dv.getUint32(i + t * 4, false);
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(w[t-15], 7) ^ rotr(w[t-15], 18) ^ (w[t-15] >>> 3);
+      const s1 = rotr(w[t-2], 17) ^ rotr(w[t-2], 19) ^ (w[t-2] >>> 10);
+      w[t] = (w[t-16] + s0 + w[t-7] + s1) >>> 0;
+    }
+    let [a,b,c,d,e,f,g,h] = H;
+    for (let t = 0; t < 64; t++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[t] + w[t]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+    H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+  }
+  const out = new Uint8Array(32);
+  const ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i], false);
+  return out;
+}
+
+function sha256Hex(bytes) {
+  return Array.from(sha256Bytes(bytes)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hmacSha256(keyBytes, msgBytes) {
+  const k = keyBytes.length > 64 ? sha256Bytes(keyBytes) : keyBytes;
+  const ipad = new Uint8Array(64 + msgBytes.length);
+  const opad = new Uint8Array(64 + 32);
+  for (let i = 0; i < 64; i++) {
+    const kb = i < k.length ? k[i] : 0;
+    ipad[i] = kb ^ 0x36;
+    opad[i] = kb ^ 0x5c;
+  }
+  ipad.set(msgBytes, 64);
+  opad.set(sha256Bytes(ipad), 64);
+  return sha256Bytes(opad);
+}
+
+// Passphrase -> Fernet key. Parameters MUST match mac/miro_bridge.py (PASSPHRASE_SALT / PASSPHRASE_ITERATIONS).
+const PASSPHRASE_SALT = "miro-bridge-v1-fernet-key";
+const PASSPHRASE_ITERATIONS = 100000;
+
+function keyFingerprint(keyStr) {
+  return sha256Hex(new TextEncoder().encode(keyStr)).slice(0, 4).toUpperCase();
+}
+
+function sha256Compress(H, w) {
+  const x = new Uint32Array(64);
+  x.set(w);
+  for (let t = 16; t < 64; t++) {
+    const a = x[t-15], b = x[t-2];
+    const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
+    const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);
+    x[t] = (x[t-16] + s0 + x[t-7] + s1) | 0;
+  }
+  let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+  for (let t = 0; t < 64; t++) {
+    const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+    const t1 = (h + S1 + ((e & f) ^ (~e & g)) + SHA256_K[t] + x[t]) | 0;
+    const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+    const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+    h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+  }
+  return [(H[0]+a)|0, (H[1]+b)|0, (H[2]+c)|0, (H[3]+d)|0, (H[4]+e)|0, (H[5]+f)|0, (H[6]+g)|0, (H[7]+h)|0];
+}
+
+// PBKDF2-HMAC-SHA256, one 32-byte block, no crypto.subtle (so it works anywhere, including file://).
+function pbkdf2Sha256Pure(passBytes, saltBytes, iterations) {
+  const IV = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const k = passBytes.length > 64 ? sha256Bytes(passBytes) : passBytes;
+  const ipad = new Uint32Array(16), opad = new Uint32Array(16);
+  for (let i = 0; i < 64; i++) {
+    const kb = i < k.length ? k[i] : 0;
+    ipad[i >> 2] |= (kb ^ 0x36) << (24 - 8 * (i & 3));
+    opad[i >> 2] |= (kb ^ 0x5c) << (24 - 8 * (i & 3));
+  }
+  const inner = sha256Compress(IV, ipad), outer = sha256Compress(IV, opad);
+  const msg = new Uint8Array(saltBytes.length + 4);
+  msg.set(saltBytes);
+  msg[msg.length - 1] = 1;
+  let u = hmacSha256(passBytes, msg);
+  const uw = new Uint32Array(16), dv = new DataView(u.buffer, u.byteOffset, 32);
+  let cur = [];
+  for (let i = 0; i < 8; i++) cur.push(dv.getInt32(i * 4, false) | 0);
+  const T = cur.slice();
+  const blk = new Uint32Array(16);
+  for (let n = 1; n < iterations; n++) {
+    for (let i = 0; i < 8; i++) blk[i] = cur[i];
+    blk[8] = 0x80000000; for (let i = 9; i < 15; i++) blk[i] = 0; blk[15] = 768;
+    const d1 = sha256Compress(inner, blk);
+    for (let i = 0; i < 8; i++) blk[i] = d1[i];
+    cur = sha256Compress(outer, blk);
+    for (let i = 0; i < 8; i++) T[i] ^= cur[i];
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setInt32(i * 4, T[i], false);
+  return out;
+}
+
+function bytesToBase64Url(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+// Returns the 44-char Fernet key for a passphrase. useSubtle=false forces the built-in pure-JS implementation.
+async function deriveKeyFromPassphrase(passphrase, useSubtle) {
+  const text = String(passphrase).trim().normalize("NFC");
+  if (!text) throw new Error("Passphrase is empty");
+  const passBytes = new TextEncoder().encode(text);
+  const saltBytes = new TextEncoder().encode(PASSPHRASE_SALT);
+  let raw = null;
+  const subtle = (typeof crypto !== "undefined" && crypto && crypto.subtle) ? crypto.subtle : null;
+  if (subtle && useSubtle !== false) {
+    try {
+      const base = await subtle.importKey("raw", passBytes, "PBKDF2", false, ["deriveBits"]);
+      raw = new Uint8Array(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: PASSPHRASE_ITERATIONS }, base, 256));
+    } catch (e) { raw = null; }
+  }
+  if (!raw) raw = pbkdf2Sha256Pure(passBytes, saltBytes, PASSPHRASE_ITERATIONS);
+  return bytesToBase64Url(raw);
+}
+
+function constantTimeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+// Pure-JS FIPS-197 AES-128-CBC + PKCS7
+const AES_SBOX = new Uint8Array([
+  0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+  0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+  0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+  0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+  0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+  0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+  0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+  0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+  0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+  0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+  0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+  0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+  0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+  0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+  0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+  0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16
+]);
+const AES_INV_SBOX = (() => {
+  const inv = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) inv[AES_SBOX[i]] = i;
+  return inv;
+})();
+const AES_RCON = [0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36];
+
+function xtime(a) { return ((a << 1) ^ ((a & 0x80) ? 0x1b : 0)) & 0xff; }
+function gmul(a, b) {
+  let p = 0;
+  for (let i = 0; i < 8; i++) {
+    if (b & 1) p ^= a;
+    a = xtime(a);
+    b >>>= 1;
+  }
+  return p;
+}
+
+function aes128ExpandKey(key16) {
+  const rk = new Uint8Array(176);
+  rk.set(key16, 0);
+  for (let i = 4; i < 44; i++) {
+    let t0 = rk[(i - 1) * 4], t1 = rk[(i - 1) * 4 + 1], t2 = rk[(i - 1) * 4 + 2], t3 = rk[(i - 1) * 4 + 3];
+    if (i % 4 === 0) {
+      const nt0 = AES_SBOX[t1] ^ AES_RCON[i / 4 - 1];
+      const nt1 = AES_SBOX[t2];
+      const nt2 = AES_SBOX[t3];
+      const nt3 = AES_SBOX[t0];
+      t0 = nt0; t1 = nt1; t2 = nt2; t3 = nt3;
+    }
+    rk[i * 4]     = rk[(i - 4) * 4] ^ t0;
+    rk[i * 4 + 1] = rk[(i - 4) * 4 + 1] ^ t1;
+    rk[i * 4 + 2] = rk[(i - 4) * 4 + 2] ^ t2;
+    rk[i * 4 + 3] = rk[(i - 4) * 4 + 3] ^ t3;
+  }
+  return rk;
+}
+
+function aesAddRoundKey(s, rk, round) {
+  const off = round * 16;
+  for (let i = 0; i < 16; i++) s[i] ^= rk[off + i];
+}
+
+function aes128EncryptBlock(in16, rk) {
+  const s = new Uint8Array(in16);
+  aesAddRoundKey(s, rk, 0);
+  for (let r = 1; r <= 10; r++) {
+    for (let i = 0; i < 16; i++) s[i] = AES_SBOX[s[i]];
+    // ShiftRows (column-major: row = i % 4)
+    let t = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = t;
+    t = s[2]; s[2] = s[10]; s[10] = t; t = s[6]; s[6] = s[14]; s[14] = t;
+    t = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = s[3]; s[3] = t;
+    if (r < 10) {
+      for (let c = 0; c < 16; c += 4) {
+        const a0 = s[c], a1 = s[c+1], a2 = s[c+2], a3 = s[c+3];
+        const xr = a0 ^ a1 ^ a2 ^ a3;
+        s[c]   = a0 ^ xr ^ xtime(a0 ^ a1);
+        s[c+1] = a1 ^ xr ^ xtime(a1 ^ a2);
+        s[c+2] = a2 ^ xr ^ xtime(a2 ^ a3);
+        s[c+3] = a3 ^ xr ^ xtime(a3 ^ a0);
+      }
+    }
+    aesAddRoundKey(s, rk, r);
+  }
+  return s;
+}
+
+function aes128DecryptBlock(in16, rk) {
+  const s = new Uint8Array(in16);
+  aesAddRoundKey(s, rk, 10);
+  for (let r = 9; r >= 0; r--) {
+    // InvShiftRows
+    let t = s[13]; s[13] = s[9]; s[9] = s[5]; s[5] = s[1]; s[1] = t;
+    t = s[2]; s[2] = s[10]; s[10] = t; t = s[6]; s[6] = s[14]; s[14] = t;
+    t = s[3]; s[3] = s[7]; s[7] = s[11]; s[11] = s[15]; s[15] = t;
+    for (let i = 0; i < 16; i++) s[i] = AES_INV_SBOX[s[i]];
+    aesAddRoundKey(s, rk, r);
+    if (r > 0) {
+      for (let c = 0; c < 16; c += 4) {
+        const a0 = s[c], a1 = s[c+1], a2 = s[c+2], a3 = s[c+3];
+        s[c]   = gmul(a0, 14) ^ gmul(a1, 11) ^ gmul(a2, 13) ^ gmul(a3, 9);
+        s[c+1] = gmul(a0, 9)  ^ gmul(a1, 14) ^ gmul(a2, 11) ^ gmul(a3, 13);
+        s[c+2] = gmul(a0, 13) ^ gmul(a1, 9)  ^ gmul(a2, 14) ^ gmul(a3, 11);
+        s[c+3] = gmul(a0, 11) ^ gmul(a1, 13) ^ gmul(a2, 9)  ^ gmul(a3, 14);
+      }
+    }
+  }
+  return s;
+}
+
+function aes128CbcEncrypt(plaintext, key16, iv16) {
+  const rk = aes128ExpandKey(key16);
+  const padLen = 16 - (plaintext.length % 16);
+  const padded = new Uint8Array(plaintext.length + padLen);
+  padded.set(plaintext);
+  padded.fill(padLen, plaintext.length);
+  const out = new Uint8Array(padded.length);
+  let prev = iv16;
+  const block = new Uint8Array(16);
+  for (let i = 0; i < padded.length; i += 16) {
+    for (let j = 0; j < 16; j++) block[j] = padded[i + j] ^ prev[j];
+    const enc = aes128EncryptBlock(block, rk);
+    out.set(enc, i);
+    prev = enc;
+  }
+  return out;
+}
+
+function aes128CbcDecrypt(ciphertext, key16, iv16) {
+  if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) {
+    throw new Error("Invalid ciphertext length");
+  }
+  const rk = aes128ExpandKey(key16);
+  const padded = new Uint8Array(ciphertext.length);
+  let prev = iv16;
+  for (let i = 0; i < ciphertext.length; i += 16) {
+    const blk = ciphertext.subarray(i, i + 16);
+    const dec = aes128DecryptBlock(blk, rk);
+    for (let j = 0; j < 16; j++) padded[i + j] = dec[j] ^ prev[j];
+    prev = blk;
+  }
+  const padLen = padded[padded.length - 1];
+  if (padLen < 1 || padLen > 16) {
+    throw new Error("Invalid PKCS7 padding");
+  }
+  for (let i = padded.length - padLen; i < padded.length; i++) {
+    if (padded[i] !== padLen) throw new Error("Invalid PKCS7 padding");
+  }
+  return padded.subarray(0, padded.length - padLen);
+}
+
+// Base64 & URL-safe Base64
+function bytesToBase64(bytes) {
+  let bin = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(bin);
+}
+function base64ToBytes(b64) {
+  const bin = atob(b64.replace(/\s+/g, ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesToBase64Url(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_");
+}
+function base64UrlToBytes(str) {
+  let s = str.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(s)) {
+    throw new Error("Invalid base64url characters");
+  }
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  const rem = s.length % 4;
+  if (rem === 1) throw new Error("Invalid base64url length");
+  if (rem > 0) s += "=".repeat(4 - rem);
+  return base64ToBytes(s);
+}
+
+// Fernet (AES-128-CBC + HMAC-SHA256, wire-compatible with Python cryptography.fernet)
+function parseFernetKey(keyStr) {
+  let bytes;
+  try {
+    bytes = base64UrlToBytes((keyStr || "").trim());
+  } catch (e) {
+    throw new Error("Invalid BRIDGE_KEY format (expected URL-safe base64 32-byte Fernet key)");
+  }
+  if (bytes.length !== 32) {
+    throw new Error("Invalid BRIDGE_KEY length (expected 32 bytes)");
+  }
+  return { signingKey: bytes.subarray(0, 16), encKey: bytes.subarray(16, 32) };
+}
+
+function fernetEncrypt(plaintextBytes, keyStr) {
+  const { signingKey, encKey } = parseFernetKey(keyStr);
+  const iv = crypto.getRandomValues(new Uint8Array(16));
+  const ct = aes128CbcEncrypt(plaintextBytes, encKey, iv);
+  const bodyLen = 1 + 8 + 16 + ct.length;
+  const token = new Uint8Array(bodyLen + 32);
+  token[0] = 0x80;
+  const ts = Math.floor(Date.now() / 1000);
+  const tv = new DataView(token.buffer);
+  tv.setUint32(1, Math.floor(ts / 0x100000000), false);
+  tv.setUint32(5, ts >>> 0, false);
+  token.set(iv, 9);
+  token.set(ct, 25);
+  const mac = hmacSha256(signingKey, token.subarray(0, bodyLen));
+  token.set(mac, bodyLen);
+  return bytesToBase64Url(token);
+}
+
+function fernetDecrypt(tokenStr, keyStr) {
+  const { signingKey, encKey } = parseFernetKey(keyStr);
+  let raw;
+  try {
+    raw = base64UrlToBytes(tokenStr);
+  } catch (e) {
+    throw new Error("Decryption failed: wrong BRIDGE_KEY or corrupted ciphertext");
+  }
+  if (raw.length < 73 || (raw.length - 57) % 16 !== 0 || raw[0] !== 0x80) {
+    throw new Error("Decryption failed: wrong BRIDGE_KEY or corrupted ciphertext");
+  }
+  const body = raw.subarray(0, raw.length - 32);
+  const expectedMac = raw.subarray(raw.length - 32);
+  const actualMac = hmacSha256(signingKey, body);
+  if (!constantTimeEqual(actualMac, expectedMac)) {
+    throw new Error("Decryption failed: wrong BRIDGE_KEY or corrupted ciphertext");
+  }
+  const iv = raw.subarray(9, 25);
+  const ct = raw.subarray(25, raw.length - 32);
+  try {
+    return aes128CbcDecrypt(ct, encKey, iv);
+  } catch (e) {
+    throw new Error("Decryption failed: wrong BRIDGE_KEY or corrupted ciphertext");
+  }
+}
+
+// Pure-JS Store ZIP Builder & CRC32
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function gzipStoreFallback(bytes) {
+  const MAX_BLK = 65535;
+  const numBlocks = Math.max(1, Math.ceil(bytes.length / MAX_BLK));
+  const out = new Uint8Array(10 + bytes.length + numBlocks * 5 + 8);
+  out.set([0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff], 0);
+  let pos = 10;
+  let offset = 0;
+  for (let b = 0; b < numBlocks; b++) {
+    const isLast = b === numBlocks - 1;
+    const len = Math.min(MAX_BLK, bytes.length - offset);
+    const nlen = (~len) & 0xffff;
+    out[pos++] = isLast ? 0x01 : 0x00;
+    out[pos++] = len & 0xff;
+    out[pos++] = (len >>> 8) & 0xff;
+    out[pos++] = nlen & 0xff;
+    out[pos++] = (nlen >>> 8) & 0xff;
+    if (len > 0) {
+      out.set(bytes.subarray(offset, offset + len), pos);
+      pos += len;
+      offset += len;
+    }
+  }
+  const dv = new DataView(out.buffer);
+  dv.setUint32(pos, crc32(bytes), true);
+  dv.setUint32(pos + 4, bytes.length >>> 0, true);
+  return out;
+}
+
+async function gzipCompress(bytes) {
+  if (typeof CompressionStream !== "undefined") {
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return gzipStoreFallback(bytes);
+}
+
+async function gzipDecompress(bytes) {
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("Browser does not support DecompressionStream('gzip'). Use Edge or Chrome 80+.");
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_OUTPUT_BYTES) {
+      await reader.cancel();
+      throw new Error(`Decompressed data exceeds ${MAX_OUTPUT_BYTES} bytes`);
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+function buildZip(entries) {
+  const enc = new TextEncoder();
+  const localParts = [], centralParts = [];
+  let offset = 0;
+  for (const { name, bytes } of entries) {
+    const nameBytes = enc.encode(name);
+    const crc = crc32(bytes);
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true); lv.setUint32(14, crc, true);
+    lv.setUint32(18, bytes.length, true); lv.setUint32(22, bytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lh.set(nameBytes, 30);
+    localParts.push(lh, bytes);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, bytes.length, true); cv.setUint32(24, bytes.length, true);
+    cv.setUint16(28, nameBytes.length, true); cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centralParts.push(ch);
+    offset += lh.length + bytes.length;
+  }
+  const cdSize = centralParts.reduce((a, b) => a + b.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + cdSize + 22);
+  let pos = 0;
+  for (const p of [...localParts, ...centralParts, eocd]) { out.set(p, pos); pos += p.length; }
+  return out;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function encodeEntries(entries, opts = {}) {
+  if (!entries || !entries.length) throw new Error("No files selected.");
+  const modeSel = opts.mode || "auto";
+  const chunkSize = Math.min(28000, Math.max(500, opts.chunkSize || 28000));
+  const key = (opts.key || "").trim();
+  const origin = opts.origin || "client";
+  const tid = opts.tid || Array.from(crypto.getRandomValues(new Uint8Array(4))).map(b => b.toString(16).padStart(2, "0")).join("");
+
+  if (!key) {
+    throw new Error("请先在顶部输入密码（至少 4 位）");
+  }
+  parseFernetKey(key);
+
+  let mode = modeSel;
+  if (mode === "auto") {
+    mode = entries.length === 1 ? "fernet-gzip" : "fernet-zip";
+  }
+
+  let filename, payloadStr, sha;
+  if (mode === "text") {
+    if (entries.length !== 1) throw new Error("Text mode supports 1 file only.");
+    if (entries[0].bytes.includes(13)) throw new Error("Text mode cannot carry CR/CRLF line endings; use fernet-gzip or zip-base64.");
+    const txt = new TextDecoder("utf-8").decode(entries[0].bytes);
+    if (txt.includes(END_MARKER) || txt.includes(HEADER_MARKER)) {
+      throw new Error("Text mode cannot carry a MIRO-BRIDGE marker.");
+    }
+    filename = entries[0].name;
+    sha = sha256Hex(entries[0].bytes);
+    payloadStr = txt;
+  } else if (mode === "zip-base64") {
+    const zipBytes = buildZip(entries);
+    filename = entries[0].name.endsWith(".zip") && entries.length === 1 ? entries[0].name : (entries.length === 1 ? `${entries[0].name}.zip` : `bundle-${tid}.zip`);
+    sha = sha256Hex(zipBytes);
+    payloadStr = bytesToBase64(zipBytes);
+  } else if (mode === "fernet-gzip") {
+    if (entries.length !== 1) throw new Error("fernet-gzip mode supports 1 file only; use auto or fernet-zip.");
+    filename = entries[0].name;
+    sha = sha256Hex(entries[0].bytes);
+    const gz = await gzipCompress(entries[0].bytes);
+    payloadStr = fernetEncrypt(gz, key);
+  } else if (mode === "fernet-zip") {
+    const zipBytes = buildZip(entries);
+    filename = entries[0].name.endsWith(".zip") && entries.length === 1 ? entries[0].name : (entries.length === 1 ? `${entries[0].name}.zip` : `bundle-${tid}.zip`);
+    sha = sha256Hex(zipBytes);
+    payloadStr = fernetEncrypt(zipBytes, key);
+  } else {
+    throw new Error(`Unsupported mode: ${mode}`);
+  }
+
+  const chunks = [];
+  for (let i = 0; i < Math.max(1, payloadStr.length); i += chunkSize) {
+    chunks.push(payloadStr.slice(i, i + chunkSize));
+  }
+  const parts = chunks.map((chunk, idx) => {
+    const partNum = idx + 1;
+    const mdText = [
+      HEADER_MARKER,
+      `id: ${tid}`,
+      `filename: ${filename}`,
+      `mode: ${mode}`,
+      `sha256: ${sha}`,
+      `chunk: ${partNum}/${chunks.length}`,
+      `from: ${origin}`,
+      "---",
+      chunk,
+      END_MARKER
+    ].join("\n") + "\n";
+    const outName = `${filename}.${tid}.part${partNum}of${chunks.length}.md`;
+    return { outName, mdText, chunkIdx: partNum, chunkTotal: chunks.length };
+  });
+  return { tid, filename, mode, sha256: sha, parts };
+}
+
+function cleanMiroText(raw) {
+  return raw
+    .replace(/<br\s*\/?>|<\/(?:p|div|li|h[1-6]|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+    .replace(/\r\n?/g, "\n");
+}
+
+function parseAllBlocks(rawText) {
+  const cleaned = cleanMiroText(rawText);
+  const blocks = [];
+  const re = /MIRO-BRIDGE-V1\n([\s\S]*?)---END-MIRO-BRIDGE---/g;
+  let m;
+  while ((m = re.exec(cleaned)) !== null) {
+    const lines = m[1].split("\n");
+    let sep = lines.findIndex(l => l.trim() === "---");
+    if (sep === -1) {
+      let lastHdr = -1;
+      for (let i = 0; i < lines.length; i++) {
+        const st = lines[i].trim();
+        if (!st) continue;
+        if (/^(?:id|filename|mode|sha256|chunk|from)\s*:/i.test(st)) lastHdr = i;
+        else break;
+      }
+      if (lastHdr !== -1) {
+        lines.splice(lastHdr + 1, 0, "---");
+        sep = lastHdr + 1;
+      }
+    }
+    if (sep === -1) continue;
+    const meta = {};
+    for (const l of lines.slice(0, sep)) {
+      const idx = l.indexOf(":");
+      if (idx > 0) meta[l.slice(0, idx).trim().toLowerCase()] = l.slice(idx + 1).trim();
+    }
+    if (!meta.id || !/^[0-9a-f]{8}$/.test(meta.id)) continue;
+    const cm = (meta.chunk || "").match(/^(\d+)\/(\d+)$/);
+    if (!cm || !meta.filename || !meta.mode || !meta.sha256) continue;
+    const chunkIdx = parseInt(cm[1], 10);
+    const chunkTotal = parseInt(cm[2], 10);
+    if (chunkIdx < 1 || chunkTotal < 1 || chunkIdx > chunkTotal) continue;
+    blocks.push({
+      id: meta.id, filename: meta.filename, mode: meta.mode, sha256: meta.sha256.toLowerCase(),
+      origin: (meta.from || "").toLowerCase(),
+      chunkIdx, chunkTotal,
+      payload: lines.slice(sep + 1).join("\n").replace(/\n$/, "")
+    });
+  }
+  return blocks;
+}
+
+async function decodeBlocks(blocks, opts = {}) {
+  if (!blocks || !blocks.length) throw new Error("No valid MIRO-BRIDGE-V1 blocks found.");
+  const key = (opts.key || "").trim();
+  const allowPlaintext = Boolean(opts.allowPlaintext);
+  const first = blocks[0];
+  const filename = first.filename.replace(/^.*[/\\]/, "");
+  if (!filename || filename === "." || filename === "..") {
+    throw new Error(`Invalid filename in header: ${first.filename}`);
+  }
+  const byIdx = new Map();
+  for (const b of blocks) {
+    if (b.id !== first.id) continue;
+    if (b.sha256 !== first.sha256 || b.mode !== first.mode) {
+      throw new Error(`Inconsistent chunk metadata for id=${first.id}`);
+    }
+    byIdx.set(b.chunkIdx, b);
+  }
+  for (let i = 1; i <= first.chunkTotal; i++) {
+    if (!byIdx.has(i)) throw new Error(`Missing chunk ${i}/${first.chunkTotal} for id=${first.id}`);
+  }
+  const combined = Array.from({ length: first.chunkTotal }, (_, i) => byIdx.get(i + 1).payload).join("");
+
+  let outBytes;
+  if (first.mode === "text") {
+    outBytes = new TextEncoder().encode(combined);
+  } else if (first.mode === "zip-base64") {
+    outBytes = base64ToBytes(combined);
+  } else if (first.mode === "fernet-gzip" || first.mode === "fernet-zip") {
+    if (!key) throw new Error("请先在顶部输入密码（至少 4 位）");
+    const decrypted = fernetDecrypt(combined, key);
+    outBytes = first.mode === "fernet-gzip" ? await gzipDecompress(decrypted) : decrypted;
+  } else {
+    throw new Error(`Unsupported mode: ${first.mode}`);
+  }
+
+  const actualSha = sha256Hex(outBytes);
+  if (actualSha !== first.sha256) {
+    throw new Error(`SHA-256 mismatch! Expected ${first.sha256.slice(0,12)}..., got ${actualSha.slice(0,12)}...`);
+  }
+  return { id: first.id, filename, mode: first.mode, sha256: actualSha, bytes: outBytes };
+}
+
+if (typeof document !== "undefined") {
+  const passInp = document.getElementById("bridge-passphrase");
+  const remBox = document.getElementById("remember-pass");
+  const passBadge = document.getElementById("pass-badge");
+  let derived = { phrase: "", key: "", fp: "" };
+  let passTimer = null;
+
+  async function resolveBridgeKey() {
+    const phrase = passInp.value.trim();
+    if (!phrase) throw new Error("请先在顶部输入密码（至少 4 位）");
+    if (phrase.length < 4) throw new Error("密码至少 4 个字符");
+    if (derived.phrase !== phrase) {
+      const key = await deriveKeyFromPassphrase(phrase);
+      derived = { phrase, key, fp: keyFingerprint(key) };
+    }
+    return derived.key;
+  }
+
+  function updatePassBadge() {
+    const phrase = passInp.value.trim();
+    if (remBox.checked) {
+      try { localStorage.setItem(LS_PASS_NAME, passInp.value); } catch (e) {}
+    }
+    if (!phrase) {
+      passBadge.className = "badge err";
+      passBadge.textContent = "未输入密码";
+      return;
+    }
+    if (phrase.length < 4) {
+      passBadge.className = "badge warn";
+      passBadge.textContent = "至少 4 位";
+      return;
+    }
+    passBadge.className = "badge warn";
+    passBadge.textContent = "计算中…";
+    clearTimeout(passTimer);
+    passTimer = setTimeout(async () => {
+      try {
+        await new Promise(r => setTimeout(r, 20));
+        await resolveBridgeKey();
+        if (passInp.value.trim() !== phrase) return;
+        passBadge.className = "badge ok";
+        passBadge.textContent = "✅ 校验码: " + derived.fp;
+      } catch (e) {
+        passBadge.className = "badge err";
+        passBadge.textContent = "密码无效";
+      }
+    }, 250);
+  }
+
+  try {
+    const saved = localStorage.getItem(LS_PASS_NAME);
+    if (saved) { passInp.value = saved; remBox.checked = true; }
+  } catch (e) {}
+  updatePassBadge();
+
+  passInp.addEventListener("input", updatePassBadge);
+  document.getElementById("toggle-pass").addEventListener("click", () => {
+    const hidden = passInp.type === "password";
+    passInp.type = hidden ? "text" : "password";
+    document.getElementById("toggle-pass").textContent = hidden ? "Hide" : "Show";
+  });
+  document.getElementById("clear-pass").addEventListener("click", () => {
+    passInp.value = "";
+    derived = { phrase: "", key: "", fp: "" };
+    remBox.checked = false;
+    try { localStorage.removeItem(LS_PASS_NAME); } catch (e) {}
+    updatePassBadge();
+  });
+  remBox.addEventListener("change", () => {
+    try {
+      if (remBox.checked) localStorage.setItem(LS_PASS_NAME, passInp.value);
+      else localStorage.removeItem(LS_PASS_NAME);
+    } catch (e) {}
+  });
+
+  async function handleEncodeFiles(fileList) {
+    const files = Array.from(fileList);
+    if (!files.length) return;
+    const resEl = document.getElementById("enc-results");
+    const stEl = document.getElementById("enc-status");
+    resEl.innerHTML = "";
+    try {
+      const entries = [];
+      for (const f of files) {
+        entries.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      }
+      const res = await encodeEntries(entries, {
+        mode: document.getElementById("enc-mode").value,
+        chunkSize: parseInt(document.getElementById("enc-chunk").value, 10) || 28000,
+        key: await resolveBridgeKey(),
+        origin: "client"
+      });
+      stEl.className = "status ok";
+      stEl.textContent = `Encoded ${entries.length} file(s) -> id=${res.tid}, mode=${res.mode}, chunks=${res.parts.length}, sha256=${res.sha256.slice(0, 12)}...`;
+
+      res.parts.forEach(({ outName, mdText }) => {
+        const row = document.createElement("div");
+        row.className = "item";
+        const info = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = outName;
+        const meta = document.createElement("div");
+        meta.className = "mono";
+        meta.textContent = `${mdText.length} chars`;
+        info.append(title, meta);
+
+        const btns = document.createElement("div");
+        btns.style.display = "flex"; btns.style.gap = "8px";
+        const dl = document.createElement("button"); dl.textContent = "Download .md";
+        dl.onclick = () => downloadBlob(new Blob([mdText], { type: "text/markdown" }), outName);
+        const cp = document.createElement("button"); cp.className = "sec"; cp.textContent = "Copy";
+        cp.onclick = async () => { await navigator.clipboard.writeText(mdText); cp.textContent = "Copied"; setTimeout(() => cp.textContent = "Copy", 1200); };
+        btns.append(dl, cp); row.append(info, btns); resEl.append(row);
+      });
+
+      if (res.parts.length > 1) {
+        const bar = document.createElement("div");
+        bar.className = "item";
+        const all = document.createElement("button");
+        all.id = "dl-all";
+        all.textContent = `Download all (${res.parts.length} files)`;
+        all.onclick = async () => {
+          all.disabled = true;
+          for (let i = 0; i < res.parts.length; i++) {
+            downloadBlob(new Blob([res.parts[i].mdText], { type: "text/markdown" }), res.parts[i].outName);
+            all.textContent = `Downloading ${i + 1}/${res.parts.length}...`;
+            await new Promise(r => setTimeout(r, 350));
+          }
+          all.textContent = `Done: ${res.parts.length} files. Browser may ask to allow multiple downloads.`;
+          all.disabled = false;
+        };
+        bar.append(all);
+        resEl.prepend(bar);
+      }
+    } catch (e) {
+      stEl.className = "status err";
+      stEl.textContent = e && e.message ? e.message : String(e);
+    }
+  }
+
+  window.decodeTextArea = async function decodeTextArea() {
+    const stEl = document.getElementById("dec-status");
+    try {
+      const blocks = parseAllBlocks(document.getElementById("dec-input").value);
+      const res = await decodeBlocks(blocks, {
+        key: await resolveBridgeKey()
+      });
+      downloadBlob(new Blob([res.bytes], { type: "application/octet-stream" }), res.filename);
+      stEl.className = "status ok";
+      stEl.textContent = `Verified (${res.mode}, sha256=${res.sha256.slice(0,12)}...) and downloaded ${res.filename}`;
+    } catch (e) {
+      stEl.className = "status err";
+      stEl.textContent = e && e.message ? e.message : String(e);
+    }
+  };
+
+  function wireDrop(zoneId, inputId, cb) {
+    const z = document.getElementById(zoneId), inp = document.getElementById(inputId);
+    z.onclick = () => inp.click();
+    z.ondragover = e => { e.preventDefault(); z.classList.add("drag"); };
+    z.ondragleave = () => z.classList.remove("drag");
+    z.ondrop = e => { e.preventDefault(); z.classList.remove("drag"); cb(e.dataTransfer.files); };
+    inp.onchange = e => cb(e.target.files);
+  }
+  wireDrop("drop-enc", "file-enc", handleEncodeFiles);
+  wireDrop("drop-dec", "file-dec", async files => {
+    const texts = await Promise.all(Array.from(files).map(f => f.text()));
+    document.getElementById("dec-input").value = texts.join("\n\n");
+    await window.decodeTextArea();
+  });
+}
+</script>
+</body>
+</html>
